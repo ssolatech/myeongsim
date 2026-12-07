@@ -7,7 +7,7 @@ import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { alertDialog, confirmDialog } from './components/Dialog.jsx'
 import { askPin } from './components/Prompts.jsx'
-import { dailyCards, emptyData, isSample, makeItem, newId, sameDaily, todayCount } from './model.js'
+import { emptyData, isSample, makeItem, newId, pickSession, todayCount } from './model.js'
 import { loadPlain, makeLock, saveData, storedMode, unlockWithPin, wipeLocal } from './store.js'
 import { forgetBackupKey } from './backup.js'
 import { WrongKeyError } from './crypto.js'
@@ -34,7 +34,7 @@ export default function App() {
   const [lockOn, setLockOn] = useState(() => storedMode() === 'pin')
   const [popup, setPopup] = useState(false)
   const [popupSeq, setPopupSeq] = useState(0)
-  const [popupIds, setPopupIds] = useState([]) // 이번에 띄울 오늘의 카드
+  const [popupIds, setPopupIds] = useState([]) // 이번에 띄울 카드
   const [editing, setEditing] = useState(null) // null | 'new' | 'bulk' | item
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -97,14 +97,15 @@ export default function App() {
     })()
   }, [data, locked, importTick])
 
-  // 오늘의 카드를 정해서(처음이면 고르고 저장) 팝업을 연다.
+  // 전체 카드에서 이번에 띄울 카드를 새로 골라 팝업을 연다. (바로 전에 본 카드는 되도록 피한다)
   // auto: 앱을 열 때 저절로 띄우는 경우. 설정에서 꺼 두었거나 띄울 카드가 없으면 띄우지 않는다.
+  const lastIds = useRef([])
   const openPopup = (d, auto = true) => {
     if (!d || (auto && !d.settings.popup)) return
-    const daily = dailyCards(d)
-    if (auto && !daily.ids.length) return
-    if (!sameDaily(daily, d.daily)) setData((cur) => (cur ? { ...cur, daily } : cur))
-    setPopupIds(daily.ids)
+    const ids = pickSession(d, lastIds.current)
+    if (auto && !ids.length) return
+    lastIds.current = ids
+    setPopupIds(ids)
     setPopupSeq((n) => n + 1) // 처음 카드부터 다시
     setPopup(true)
   }
@@ -274,8 +275,8 @@ export default function App() {
           🎴
         </span>
         <span>
-          <strong>오늘의 카드 보기</strong>
-          <span className="small block">{popCount ? `오늘의 카드 ${popCount}장 · 하루에 한 번 새로 골라요` : '띄울 카드가 없어요'}</span>
+          <strong>명심 카드 보기</strong>
+          <span className="small block">{popCount ? `${popCount}장씩 · 열 때마다 새로 골라요` : '띄울 카드가 없어요'}</span>
         </span>
       </button>
 

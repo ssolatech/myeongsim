@@ -14,7 +14,7 @@ const MAX_ITEMS = 2000
 export const DEFAULT_SETTINGS = {
   popup: true, // 앱을 열 때 카드 띄우기
   popupTypes: ['quote', 'promise', 'todo'],
-  dailyCount: 4, // 하루에 보여 줄 카드 수
+  dailyCount: 4, // 앱을 열 때 한 번에 보여 줄 카드 수
 }
 export const MAX_DAILY = 10
 
@@ -117,9 +117,9 @@ export function pickCard(items, types, skip = new Set(), now = Date.now()) {
 }
 
 
-// ---- 오늘의 카드 ----
-// 하루에 dailyCount장을 골라 data.daily = { date, ids }에 기억한다. (잠금이 켜져 있으면 함께 암호화된다)
-// 그날은 몇 번을 열어도 같은 카드가 나오고, 날짜가 바뀌면 새로 고른다.
+// ---- 튀어나올 카드 ----
+// 앱을 열 때마다 전체 카드에서 dailyCount장을 새로 고른다(⭐ 중요·오래 안 본 카드가 더 잘 나옴).
+// 예전 버전이 저장한 data.daily(하루 고정 카드)는 이제 쓰지 않는다.
 
 /** 이 폰 시간 기준 오늘 날짜 'YYYY-MM-DD' */
 export function todayKey(now = Date.now()) {
@@ -136,24 +136,22 @@ function cleanDaily(v) {
 const eligible = (items, types) => items.filter((i) => types.includes(i.type) && !(i.type === 'todo' && i.done))
 
 /**
- * 오늘의 카드 { date, ids }. 오늘 이미 고른 카드가 있으면 그대로 쓰고,
- * 지웠거나 끝낸 할 일이 빠져서 모자라거나 장수 설정이 바뀌었으면 그만큼만 채우거나 줄인다.
+ * 이번에 띄울 카드 ids. 열 때마다 새로 고른다.
+ * avoid(바로 전에 본 카드)는 다른 카드가 충분하면 피해서, 연달아 같은 카드가 나오지 않게 한다.
  */
-export function dailyCards(data, now = Date.now()) {
-  const { items, settings, daily } = data
-  const date = todayKey(now)
+export function pickSession(data, avoid = [], now = Date.now()) {
+  const { items, settings } = data
   const pool = eligible(items, settings.popupTypes)
-  const ok = new Set(pool.map((i) => i.id))
-  const ids = daily?.date === date ? daily.ids.filter((id) => ok.has(id)).slice(0, settings.dailyCount) : []
-  while (ids.length < settings.dailyCount) {
-    const c = pickCard(pool, settings.popupTypes, new Set(ids), now)
+  const want = Math.min(settings.dailyCount, pool.length)
+  const ids = []
+  const skip = pool.length - avoid.length >= want ? new Set(avoid) : new Set()
+  while (ids.length < want) {
+    const c = pickCard(pool, settings.popupTypes, new Set([...skip, ...ids]), now) || pickCard(pool, settings.popupTypes, new Set(ids), now)
     if (!c) break
     ids.push(c.id)
   }
-  return { date, ids }
+  return ids
 }
 
-export const sameDaily = (a, b) => Boolean(a && b && a.date === b.date && a.ids.join() === b.ids.join())
-
-/** 오늘 띄울 수 있는 카드 수 (하루 장수와 띄울 수 있는 카드 수 중 작은 쪽) */
+/** 한 번에 띄울 카드 수 (설정한 장수와 띄울 수 있는 카드 수 중 작은 쪽) */
 export const todayCount = (data) => Math.min(data.settings.dailyCount, eligible(data.items, data.settings.popupTypes).length)

@@ -159,10 +159,10 @@ export default function Settings({ data, lockOn, onChangeSettings, onEnableLock,
           </label>
           <div className="switch-row">
             <span>
-              하루에 보여 줄 카드
-              <span className="muted small block">매일 이만큼 골라서, 그날은 같은 카드를 보여 줘요.</span>
+              한 번에 보여 줄 카드
+              <span className="muted small block">앱을 열 때마다 전체 카드에서 새로 골라요. ⭐ 중요한 카드와 오래 안 본 카드가 더 자주 나와요.</span>
             </span>
-            <div className="stepper" role="group" aria-label="하루 카드 수">
+            <div className="stepper" role="group" aria-label="한 번에 보여 줄 카드 수">
               <button
                 type="button"
                 aria-label="한 장 줄이기"

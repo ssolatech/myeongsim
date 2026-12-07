@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { TYPES } from '../model.js'
 
 // 앱을 열면 확! 튀어나오는 전체 화면 카드.
-// 오늘의 카드(ids)를 차례대로 보여 준다. 넘기면(옆으로 밀거나 '다음') 다음 카드, 다 보면 끝 화면이 나온다.
+// 이번에 고른 카드(ids)를 차례대로 보여 준다. 넘기면(옆으로 밀거나 '다음') 다음 카드, 다 보면 끝 화면이 나온다.
 export default function Popup({ items, ids, onShown, onToggleStar, onDone, onClose }) {
   const [idx, setIdx] = useState(0)
   const [leaving, setLeaving] = useState(null) // 'left' | 'down'
