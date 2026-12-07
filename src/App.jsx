@@ -11,6 +11,10 @@ import { countPopupCards, emptyData, isSample, makeItem, newId } from './model.j
 import { loadPlain, makeLock, saveData, storedMode, unlockWithPin, wipeLocal } from './store.js'
 import { forgetBackupKey } from './backup.js'
 import { WrongKeyError } from './crypto.js'
+import { takeImportFromHash } from './importLink.js'
+
+// 링크(#add=...)로 받은 카드. 앱을 열 때 한 번만 읽고 주소에서 지운다.
+const LINK_IMPORT = takeImportFromHash()
 
 const AWAY_MS = 60_000 // 이만큼 넘게 다른 앱에 있다가 돌아오면 다시 잠그고/카드를 띄운다
 
@@ -29,6 +33,7 @@ export default function App() {
   const [locked, setLocked] = useState(() => storedMode() === 'pin')
   const [lockOn, setLockOn] = useState(() => storedMode() === 'pin')
   const [popup, setPopup] = useState(false)
+  const [popupSeq, setPopupSeq] = useState(0)
   const [editing, setEditing] = useState(null) // null | 'new' | 'bulk' | item
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -46,11 +51,57 @@ export default function App() {
       .catch(() => setSaveError('폰에 저장하지 못했어요. 저장 공간을 확인해 주세요.'))
   }, [data, locked])
 
+  // 링크로 받은 카드: 내용이 준비되면(잠금이면 PIN을 푼 뒤) 확인을 받고 추가한다.
+  const pendingImport = useRef(LINK_IMPORT)
+  const [importTick, setImportTick] = useState(0)
+  // 앱이 이미 열려 있을 때 링크를 누르면 페이지를 새로 불러오지 않고 주소의 # 뒷부분만 바뀐다
+  useEffect(() => {
+    const onHash = () => {
+      const imp = takeImportFromHash()
+      if (imp) {
+        pendingImport.current = imp
+        setImportTick((t) => t + 1)
+      }
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+  useEffect(() => {
+    const imp = pendingImport.current
+    if (!imp || !data || locked) return
+    pendingImport.current = null
+    const existing = new Set(data.items.map((i) => i.text))
+    const fresh = imp.lines.filter((l) => !existing.has(l))
+    const samples = data.items.filter(isSample).length
+    ;(async () => {
+      if (!fresh.length) {
+        await alertDialog({ title: '이미 모두 들어 있어요', message: '링크의 문장이 이미 카드로 있어요.', icon: '✅' })
+        if (canPop(data)) setPopup(true)
+        return
+      }
+      const preview = fresh.slice(0, 3).map((l) => `· ${l}`).join('\n') + (fresh.length > 3 ? `\n· … 외 ${fresh.length - 3}개` : '')
+      const ok = await confirmDialog({
+        title: `카드 ${fresh.length}장을 추가할까요?`,
+        message: preview + (samples ? `\n\n처음에 들어 있던 예시 카드 ${samples}장은 지워요.` : ''),
+        confirmText: '추가',
+        icon: '📥',
+      })
+      if (!ok) {
+        if (canPop(data)) setPopup(true)
+        return
+      }
+      setData((d) => ({ ...d, items: [...d.items.filter((i) => !isSample(i)), ...fresh.map((t) => makeItem(imp.type, t))] }))
+      setPopup(false)
+      setPopupSeq((n) => n + 1) // 새 카드로 처음부터 다시 띄운다
+      setPopup(true)
+    })()
+  }, [data, locked, importTick])
+
   const canPop = (d) => d && d.settings.popup && countPopupCards(d.items, d.settings.popupTypes) > 0
 
   // 처음 열었을 때 바로 튀어나오기
   useEffect(() => {
-    if (!locked && canPop(data)) setPopup(true)
+    if (!locked && !pendingImport.current && canPop(data)) setPopup(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -88,7 +139,7 @@ export default function App() {
     lockRef.current = lock
     setData(d)
     setLocked(false)
-    if (canPop(d)) setPopup(true)
+    if (!pendingImport.current && canPop(d)) setPopup(true)
   }
 
   const onReset = () => {
@@ -226,6 +277,7 @@ export default function App() {
 
       {popup && (
         <Popup
+          key={popupSeq}
           items={data.items}
           types={data.settings.popupTypes}
           onShown={markShown}
