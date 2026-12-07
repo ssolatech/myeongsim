@@ -316,3 +316,9 @@ h1, h2, h3 { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* 여러 줄 추가 링크 */
+.bulk-link {
+  border: 1px dashed var(--accent); background: var(--accent-soft); color: var(--accent);
+  border-radius: 12px; padding: 10px 12px; font-weight: 700; font-size: 14px; text-align: left;
+}

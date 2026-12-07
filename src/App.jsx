@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Popup from './components/Popup.jsx'
 import ItemList from './components/ItemList.jsx'
 import ItemForm from './components/ItemForm.jsx'
+import BulkForm from './components/BulkForm.jsx'
 import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { alertDialog, confirmDialog } from './components/Dialog.jsx'
 import { askPin } from './components/Prompts.jsx'
-import { countPopupCards, newId, sampleData } from './model.js'
+import { countPopupCards, emptyData, isSample, makeItem, newId } from './model.js'
 import { loadPlain, makeLock, saveData, storedMode, unlockWithPin, wipeLocal } from './store.js'
 import { forgetBackupKey } from './backup.js'
 import { WrongKeyError } from './crypto.js'
@@ -17,9 +18,9 @@ function initialData() {
   const mode = storedMode()
   if (mode === 'pin') return null // 잠금 화면에서 연다
   try {
-    return loadPlain() ?? sampleData()
+    return loadPlain() ?? emptyData()
   } catch {
-    return sampleData()
+    return emptyData()
   }
 }
 
@@ -28,7 +29,7 @@ export default function App() {
   const [locked, setLocked] = useState(() => storedMode() === 'pin')
   const [lockOn, setLockOn] = useState(() => storedMode() === 'pin')
   const [popup, setPopup] = useState(false)
-  const [editing, setEditing] = useState(null) // null | 'new' | item
+  const [editing, setEditing] = useState(null) // null | 'new' | 'bulk' | item
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [saveError, setSaveError] = useState('')
   const lockRef = useRef(null) // { key, salt, iter } 잠금이 켜져 있을 때만. 메모리에만 있고 저장하지 않는다.
@@ -94,7 +95,7 @@ export default function App() {
     lockRef.current = null
     setLockOn(false)
     setLocked(false)
-    setData(sampleData())
+    setData(emptyData())
   }
 
   // ---- 카드 고치기 ----
@@ -120,6 +121,15 @@ export default function App() {
       updateItem(editing.id, () => ({ ...fields, updatedAt: now }))
     }
     setEditing(null)
+  }
+
+  const addBulk = ({ type, lines, removeSamples }) => {
+    setData((d) => ({
+      ...d,
+      items: [...(removeSamples ? d.items.filter((i) => !isSample(i)) : d.items), ...lines.map((t) => makeItem(type, t))],
+    }))
+    setEditing(null)
+    if (lines.length) alertDialog({ title: `카드 ${lines.length}장을 추가했어요`, message: '이제 앱을 열 때마다 튀어나와요.', icon: '✨' })
   }
 
   const deleteItem = () => {
@@ -225,11 +235,14 @@ export default function App() {
         />
       )}
 
-      {editing && (
+      {editing === 'bulk' && <BulkForm items={data.items} onAdd={addBulk} onClose={() => setEditing(null)} />}
+
+      {editing && editing !== 'bulk' && (
         <ItemForm
           item={editing === 'new' ? null : editing}
           onSave={saveItem}
           onDelete={deleteItem}
+          onBulk={() => setEditing('bulk')}
           onClose={() => setEditing(null)}
         />
       )}

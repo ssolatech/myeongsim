@@ -10,7 +10,7 @@ const PLACEHOLDER = {
 }
 
 // 카드 추가·수정 시트. item이 있으면 수정, 없으면 새로 만들기.
-export default function ItemForm({ item, defaultType = 'quote', onSave, onDelete, onClose }) {
+export default function ItemForm({ item, defaultType = 'quote', onSave, onDelete, onBulk, onClose }) {
   const [type, setType] = useState(item?.type ?? defaultType)
   const [text, setText] = useState(item?.text ?? '')
   const [source, setSource] = useState(item?.source ?? '')
@@ -36,6 +36,11 @@ export default function ItemForm({ item, defaultType = 'quote', onSave, onDelete
   return (
     <Sheet title={item ? '카드 고치기' : '새 카드'} onDismiss={onClose}>
       <form className="form" onSubmit={submit}>
+        {!item && (
+          <button type="button" className="bulk-link" onClick={onBulk}>
+            📋 여러 줄 한 번에 추가하기 ›
+          </button>
+        )}
         <div className="segment three" role="radiogroup" aria-label="종류">
           {TYPE_KEYS.map((k) => (
             <button

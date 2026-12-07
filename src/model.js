@@ -18,20 +18,37 @@ export const DEFAULT_SETTINGS = {
 
 export const newId = () => crypto.randomUUID()
 
-export function sampleData() {
-  const now = Date.now()
-  const item = (type, text, source = '', star = false) => ({
-    id: newId(), type, text, source, star, done: false, createdAt: now, updatedAt: now, lastShown: 0, shownCount: 0,
-  })
-  return {
-    items: [
-      item('quote', '천 리 길도 한 걸음부터.', '속담', true),
-      item('quote', '오늘 할 수 있는 일을 내일로 미루지 마라.', '벤저민 프랭클린'),
-      item('promise', '남과 비교하지 말고, 어제의 나와 비교하기.', '', true),
-      item('todo', '오늘 물 2L 마시기'),
-    ],
-    settings: { ...DEFAULT_SETTINGS },
+// 처음에는 빈 상태로 시작한다. 사용자의 문장은 코드(공개 저장소)에 넣지 않고 앱에서 직접 입력받는다.
+export const emptyData = () => ({ items: [], settings: { ...DEFAULT_SETTINGS } })
+
+// 예전 버전이 처음 실행 때 넣던 예시 카드. '여러 줄 추가'에서 한 번에 지울 수 있게 알아보는 데만 쓴다.
+const SAMPLE_TEXTS = new Set([
+  '천 리 길도 한 걸음부터.',
+  '오늘 할 수 있는 일을 내일로 미루지 마라.',
+  '남과 비교하지 말고, 어제의 나와 비교하기.',
+  '오늘 물 2L 마시기',
+])
+export const isSample = (item) => SAMPLE_TEXTS.has(item.text)
+
+export const MAX_BULK = 200
+
+/** 붙여 넣은 글을 줄 단위 카드 문장으로 나눈다. 빈 줄, 앞의 번호·글머리표, 겹치는 줄은 뺀다. */
+export function splitLines(text) {
+  const seen = new Set()
+  const out = []
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/^\s*(?:[-*•·]|\d+[.)])\s*/, '').trim().slice(0, MAX_TEXT)
+    if (!line || seen.has(line)) continue
+    seen.add(line)
+    out.push(line)
+    if (out.length >= MAX_BULK) break
   }
+  return out
+}
+
+export function makeItem(type, text, source = '', star = false) {
+  const now = Date.now()
+  return { id: newId(), type, text, source, star, done: false, createdAt: now, updatedAt: now, lastShown: 0, shownCount: 0 }
 }
 
 const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '')
