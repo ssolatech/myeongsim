@@ -1,0 +1,15 @@
+{
+  "name": "명심",
+  "short_name": "명심",
+  "description": "열 때마다 튀어나오는 나의 명언·다짐·할 일",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f2fb",
+  "theme_color": "#5b4bd6",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
