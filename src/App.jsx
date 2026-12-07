@@ -1,0 +1,253 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import Popup from './components/Popup.jsx'
+import ItemList from './components/ItemList.jsx'
+import ItemForm from './components/ItemForm.jsx'
+import Settings from './components/Settings.jsx'
+import LockScreen from './components/LockScreen.jsx'
+import { alertDialog, confirmDialog } from './components/Dialog.jsx'
+import { askPin } from './components/Prompts.jsx'
+import { countPopupCards, newId, sampleData } from './model.js'
+import { loadPlain, makeLock, saveData, storedMode, unlockWithPin, wipeLocal } from './store.js'
+import { forgetBackupKey } from './backup.js'
+import { WrongKeyError } from './crypto.js'
+
+const AWAY_MS = 60_000 // 이만큼 넘게 다른 앱에 있다가 돌아오면 다시 잠그고/카드를 띄운다
+
+function initialData() {
+  const mode = storedMode()
+  if (mode === 'pin') return null // 잠금 화면에서 연다
+  try {
+    return loadPlain() ?? sampleData()
+  } catch {
+    return sampleData()
+  }
+}
+
+export default function App() {
+  const [data, setData] = useState(initialData)
+  const [locked, setLocked] = useState(() => storedMode() === 'pin')
+  const [lockOn, setLockOn] = useState(() => storedMode() === 'pin')
+  const [popup, setPopup] = useState(false)
+  const [editing, setEditing] = useState(null) // null | 'new' | item
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const lockRef = useRef(null) // { key, salt, iter } 잠금이 켜져 있을 때만. 메모리에만 있고 저장하지 않는다.
+
+  // 바뀔 때마다 폰에 저장 (잠금이 켜져 있으면 암호화해서).
+  // 암호화는 비동기라서, 저장 순서가 뒤바뀌지 않게 앞 저장이 끝난 뒤에 다음 저장을 한다.
+  const saving = useRef(Promise.resolve())
+  useEffect(() => {
+    if (!data || locked) return
+    const lock = lockRef.current
+    saving.current = saving.current
+      .then(() => saveData(data, lock))
+      .then(() => setSaveError(''))
+      .catch(() => setSaveError('폰에 저장하지 못했어요. 저장 공간을 확인해 주세요.'))
+  }, [data, locked])
+
+  const canPop = (d) => d && d.settings.popup && countPopupCards(d.items, d.settings.popupTypes) > 0
+
+  // 처음 열었을 때 바로 튀어나오기
+  useEffect(() => {
+    if (!locked && canPop(data)) setPopup(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const lockNow = useCallback(() => {
+    lockRef.current = null
+    setData(null) // 화면과 메모리에서 내용을 지운다
+    setPopup(false)
+    setEditing(null)
+    setSettingsOpen(false)
+    setLocked(true)
+  }, [])
+
+  // 다른 앱에 갔다가 돌아왔을 때
+  const hiddenAt = useRef(0)
+  const dataRef = useRef(data)
+  dataRef.current = data
+  useEffect(() => {
+    const onVis = () => {
+      if (document.hidden) {
+        hiddenAt.current = Date.now()
+        return
+      }
+      const away = hiddenAt.current && Date.now() - hiddenAt.current > AWAY_MS
+      hiddenAt.current = 0
+      if (!away) return
+      if (lockRef.current) lockNow()
+      else if (canPop(dataRef.current)) setPopup(true)
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lockNow])
+
+  const onUnlock = ({ data: d, lock }) => {
+    lockRef.current = lock
+    setData(d)
+    setLocked(false)
+    if (canPop(d)) setPopup(true)
+  }
+
+  const onReset = () => {
+    lockRef.current = null
+    setLockOn(false)
+    setLocked(false)
+    setData(sampleData())
+  }
+
+  // ---- 카드 고치기 ----
+  const updateItem = (id, patch) =>
+    setData((d) => ({ ...d, items: d.items.map((i) => (i.id === id ? { ...i, ...patch(i) } : i)) }))
+
+  const toggleStar = (id) => updateItem(id, (i) => ({ star: !i.star, updatedAt: Date.now() }))
+  const toggleDone = (id) => updateItem(id, (i) => ({ done: !i.done, updatedAt: Date.now() }))
+  const markDone = (id) => updateItem(id, () => ({ done: true, updatedAt: Date.now() }))
+  const markShown = useCallback(
+    (id) => updateItem(id, (i) => ({ lastShown: Date.now(), shownCount: i.shownCount + 1 })),
+    [],
+  )
+
+  const saveItem = (fields) => {
+    const now = Date.now()
+    if (editing === 'new') {
+      setData((d) => ({
+        ...d,
+        items: [...d.items, { id: newId(), ...fields, createdAt: now, updatedAt: now, lastShown: 0, shownCount: 0 }],
+      }))
+    } else {
+      updateItem(editing.id, () => ({ ...fields, updatedAt: now }))
+    }
+    setEditing(null)
+  }
+
+  const deleteItem = () => {
+    setData((d) => ({ ...d, items: d.items.filter((i) => i.id !== editing.id) }))
+    setEditing(null)
+  }
+
+  // ---- 잠금 ----
+  const enableLock = async () => {
+    const pin = await askPin({ title: '새 PIN 6자리', subtitle: '앱을 열 때마다 입력해요. 잊으면 폰 안의 내용을 열 수 없어요.', confirm: true })
+    if (!pin) return
+    lockRef.current = await makeLock(pin)
+    setLockOn(true)
+    setData((d) => ({ ...d })) // 암호화해서 다시 저장
+    await alertDialog({ title: '잠금을 켰어요', message: '이제 폰 안의 내용이 PIN으로 암호화돼요.', icon: '🔒' })
+  }
+
+  const disableLock = async () => {
+    const ok = await confirmDialog({
+      title: '잠금을 끌까요?',
+      message: '폰 안의 내용이 암호화되지 않은 채로 저장되고, 폰을 만지는 사람은 누구나 볼 수 있어요.',
+      confirmText: '끄기',
+      tone: 'warn',
+    })
+    if (!ok) return
+    lockRef.current = null
+    setLockOn(false)
+    setData((d) => ({ ...d }))
+  }
+
+  const changePin = async () => {
+    const current = await askPin({ title: '지금 PIN 입력' })
+    if (!current) return
+    try {
+      await unlockWithPin(current)
+    } catch (err) {
+      await alertDialog({ title: err instanceof WrongKeyError ? 'PIN이 맞지 않아요' : '확인하지 못했어요', tone: 'warn' })
+      return
+    }
+    const pin = await askPin({ title: '새 PIN 6자리', confirm: true })
+    if (!pin) return
+    lockRef.current = await makeLock(pin)
+    setData((d) => ({ ...d }))
+    await alertDialog({ title: 'PIN을 바꿨어요', icon: '🔒' })
+  }
+
+  const wipe = async () => {
+    wipeLocal()
+    await forgetBackupKey()
+    localStorage.removeItem('myeongsim-last-backup')
+    localStorage.removeItem('myeongsim-backup-id')
+    setSettingsOpen(false)
+    onReset()
+  }
+
+  if (locked) return <LockScreen onUnlock={onUnlock} onReset={onReset} />
+  if (!data) return null
+
+  const popCount = countPopupCards(data.items, data.settings.popupTypes)
+
+  return (
+    <div className="app">
+      <header className="top">
+        <h1 className="brand">명심</h1>
+        <div className="top-actions">
+          {lockOn && (
+            <button type="button" className="icon-btn" aria-label="지금 잠그기" onClick={lockNow}>
+              🔒
+            </button>
+          )}
+          <button type="button" className="icon-btn" aria-label="설정" onClick={() => setSettingsOpen(true)}>
+            ⚙
+          </button>
+        </div>
+      </header>
+
+      {saveError && <p className="banner banner-error">{saveError}</p>}
+
+      <button type="button" className="hero" onClick={() => setPopup(true)} disabled={!popCount}>
+        <span className="hero-icon" aria-hidden>
+          🎴
+        </span>
+        <span>
+          <strong>지금 하나 꺼내 보기</strong>
+          <span className="small block">{popCount ? `띄울 카드 ${popCount}장` : '띄울 카드가 없어요'}</span>
+        </span>
+      </button>
+
+      <ItemList items={data.items} onEdit={setEditing} onToggleStar={toggleStar} onToggleDone={toggleDone} />
+
+      <button type="button" className="fab" aria-label="카드 추가" onClick={() => setEditing('new')}>
+        +
+      </button>
+
+      {popup && (
+        <Popup
+          items={data.items}
+          types={data.settings.popupTypes}
+          onShown={markShown}
+          onToggleStar={toggleStar}
+          onDone={markDone}
+          onClose={() => setPopup(false)}
+        />
+      )}
+
+      {editing && (
+        <ItemForm
+          item={editing === 'new' ? null : editing}
+          onSave={saveItem}
+          onDelete={deleteItem}
+          onClose={() => setEditing(null)}
+        />
+      )}
+
+      {settingsOpen && (
+        <Settings
+          data={data}
+          lockOn={lockOn}
+          onChangeSettings={(patch) => setData((d) => ({ ...d, settings: { ...d.settings, ...patch } }))}
+          onEnableLock={enableLock}
+          onDisableLock={disableLock}
+          onChangePin={changePin}
+          onLockNow={lockNow}
+          onRestore={(restored) => setData(restored)}
+          onWipe={wipe}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+    </div>
+  )
+}
