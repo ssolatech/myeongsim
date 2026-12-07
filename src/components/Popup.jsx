@@ -1,27 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
-import { TYPES, countPopupCards, pickCard } from '../model.js'
+import { TYPES } from '../model.js'
 
 // 앱을 열면 확! 튀어나오는 전체 화면 카드.
-// 넘기면(옆으로 밀거나 '다음') 이번에 안 본 카드 중에서 다시 고른다. 다 보면 끝 화면이 나온다.
-export default function Popup({ items, types, onShown, onToggleStar, onDone, onClose }) {
-  const skip = useRef(new Set())
-  const [cardId, setCardId] = useState(() => pickCard(items, types)?.id ?? null)
-  const [seq, setSeq] = useState(0) // 카드가 바뀔 때마다 등장 애니메이션을 다시 하기 위한 번호
+// 오늘의 카드(ids)를 차례대로 보여 준다. 넘기면(옆으로 밀거나 '다음') 다음 카드, 다 보면 끝 화면이 나온다.
+export default function Popup({ items, ids, onShown, onToggleStar, onDone, onClose }) {
+  const [idx, setIdx] = useState(0)
   const [leaving, setLeaving] = useState(null) // 'left' | 'down'
-  const total = useRef(countPopupCards(items, types)).current
+  const seq = idx // 카드가 바뀔 때마다 등장 애니메이션을 다시 하기 위한 번호
+  const total = ids.length
   const drag = useRef(null)
   const cardRef = useRef(null)
 
-  const card = items.find((i) => i.id === cardId) ?? null
+  const cardId = ids[idx] ?? null
+  const card = cardId ? (items.find((i) => i.id === cardId) ?? null) : null
 
-  // 보여 준 카드는 '본 시각'을 기록한다. (오래 안 본 카드가 더 잘 나오게)
+  // 보여 준 카드는 '본 시각'을 기록한다. (오래 안 본 카드가 다음 날 더 잘 뽑히게)
   useEffect(() => {
-    if (cardId) {
-      skip.current.add(cardId)
-      onShown(cardId)
-    }
+    if (cardId) onShown(cardId)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cardId, seq])
+  }, [cardId])
 
   useEffect(() => {
     document.documentElement.classList.add('locked')
@@ -40,8 +37,7 @@ export default function Popup({ items, types, onShown, onToggleStar, onDone, onC
     if (leaving) return
     setLeaving('left')
     setTimeout(() => {
-      setCardId(pickCard(items, types, skip.current)?.id ?? null)
-      setSeq((s) => s + 1)
+      setIdx((i) => i + 1)
       setLeaving(null)
     }, 220)
   }
@@ -76,14 +72,14 @@ export default function Popup({ items, types, onShown, onToggleStar, onDone, onC
     if (Math.abs(dx) > 70) next()
   }
 
-  const seen = skip.current.size
+  const seen = idx + 1
   const t = card ? TYPES[card.type] : null
   const size = !card ? '' : card.text.length > 140 ? 'long' : card.text.length > 60 ? 'mid' : 'short'
 
   return (
     <div className={`popup ${leaving === 'down' ? 'popup-out' : ''}`} role="dialog" aria-modal="true" aria-label="오늘의 명심">
       <div className="popup-top">
-        <span className="popup-title">오늘도 명심 ✦</span>
+        <span className="popup-title">오늘의 명심 ✦ {card && total > 1 ? `${seen} / ${total}` : ''}</span>
         <button type="button" className="icon-btn light" aria-label="닫기" onClick={close}>
           ✕
         </button>
@@ -131,9 +127,9 @@ export default function Popup({ items, types, onShown, onToggleStar, onDone, onC
             ✅ 완료했어요
           </button>
         )}
-        {card && total > 1 && (
+        {card && idx < total - 1 && (
           <button type="button" className="pop-btn ghost" onClick={next}>
-            다음 카드 › <span className="count">{Math.min(seen, total)}/{total}</span>
+            다음 카드 ›
           </button>
         )}
         <button type="button" className="pop-btn main" onClick={close}>

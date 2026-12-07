@@ -14,12 +14,14 @@ const MAX_ITEMS = 2000
 export const DEFAULT_SETTINGS = {
   popup: true, // 앱을 열 때 카드 띄우기
   popupTypes: ['quote', 'promise', 'todo'],
+  dailyCount: 4, // 하루에 보여 줄 카드 수
 }
+export const MAX_DAILY = 10
 
 export const newId = () => crypto.randomUUID()
 
 // 처음에는 빈 상태로 시작한다. 사용자의 문장은 코드(공개 저장소)에 넣지 않고 앱에서 직접 입력받는다.
-export const emptyData = () => ({ items: [], settings: { ...DEFAULT_SETTINGS } })
+export const emptyData = () => ({ items: [], settings: { ...DEFAULT_SETTINGS }, daily: null })
 
 // 예전 버전이 처음 실행 때 넣던 예시 카드. '여러 줄 추가'에서 한 번에 지울 수 있게 알아보는 데만 쓴다.
 const SAMPLE_TEXTS = new Set([
@@ -82,7 +84,12 @@ export function sanitize(raw) {
   const popupTypes = Array.isArray(s.popupTypes) ? TYPE_KEYS.filter((t) => s.popupTypes.includes(t)) : DEFAULT_SETTINGS.popupTypes
   return {
     items,
-    settings: { popup: s.popup !== false, popupTypes: popupTypes.length ? popupTypes : DEFAULT_SETTINGS.popupTypes },
+    settings: {
+      popup: s.popup !== false,
+      popupTypes: popupTypes.length ? popupTypes : DEFAULT_SETTINGS.popupTypes,
+      dailyCount: Number.isInteger(s.dailyCount) && s.dailyCount >= 1 && s.dailyCount <= MAX_DAILY ? s.dailyCount : DEFAULT_SETTINGS.dailyCount,
+    },
+    daily: cleanDaily(raw.daily),
   }
 }
 
@@ -109,5 +116,44 @@ export function pickCard(items, types, skip = new Set(), now = Date.now()) {
   return pool[pool.length - 1]
 }
 
-export const countPopupCards = (items, types) =>
-  items.filter((i) => types.includes(i.type) && !(i.type === 'todo' && i.done)).length
+
+// ---- 오늘의 카드 ----
+// 하루에 dailyCount장을 골라 data.daily = { date, ids }에 기억한다. (잠금이 켜져 있으면 함께 암호화된다)
+// 그날은 몇 번을 열어도 같은 카드가 나오고, 날짜가 바뀌면 새로 고른다.
+
+/** 이 폰 시간 기준 오늘 날짜 'YYYY-MM-DD' */
+export function todayKey(now = Date.now()) {
+  const d = new Date(now)
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function cleanDaily(v) {
+  if (!v || typeof v.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v.date) || !Array.isArray(v.ids)) return null
+  return { date: v.date, ids: v.ids.filter((id) => typeof id === 'string').slice(0, MAX_DAILY) }
+}
+
+const eligible = (items, types) => items.filter((i) => types.includes(i.type) && !(i.type === 'todo' && i.done))
+
+/**
+ * 오늘의 카드 { date, ids }. 오늘 이미 고른 카드가 있으면 그대로 쓰고,
+ * 지웠거나 끝낸 할 일이 빠져서 모자라거나 장수 설정이 바뀌었으면 그만큼만 채우거나 줄인다.
+ */
+export function dailyCards(data, now = Date.now()) {
+  const { items, settings, daily } = data
+  const date = todayKey(now)
+  const pool = eligible(items, settings.popupTypes)
+  const ok = new Set(pool.map((i) => i.id))
+  const ids = daily?.date === date ? daily.ids.filter((id) => ok.has(id)).slice(0, settings.dailyCount) : []
+  while (ids.length < settings.dailyCount) {
+    const c = pickCard(pool, settings.popupTypes, new Set(ids), now)
+    if (!c) break
+    ids.push(c.id)
+  }
+  return { date, ids }
+}
+
+export const sameDaily = (a, b) => Boolean(a && b && a.date === b.date && a.ids.join() === b.ids.join())
+
+/** 오늘 띄울 수 있는 카드 수 (하루 장수와 띄울 수 있는 카드 수 중 작은 쪽) */
+export const todayCount = (data) => Math.min(data.settings.dailyCount, eligible(data.items, data.settings.popupTypes).length)

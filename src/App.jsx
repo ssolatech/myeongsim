@@ -7,7 +7,7 @@ import Settings from './components/Settings.jsx'
 import LockScreen from './components/LockScreen.jsx'
 import { alertDialog, confirmDialog } from './components/Dialog.jsx'
 import { askPin } from './components/Prompts.jsx'
-import { countPopupCards, emptyData, isSample, makeItem, newId } from './model.js'
+import { dailyCards, emptyData, isSample, makeItem, newId, sameDaily, todayCount } from './model.js'
 import { loadPlain, makeLock, saveData, storedMode, unlockWithPin, wipeLocal } from './store.js'
 import { forgetBackupKey } from './backup.js'
 import { WrongKeyError } from './crypto.js'
@@ -34,6 +34,7 @@ export default function App() {
   const [lockOn, setLockOn] = useState(() => storedMode() === 'pin')
   const [popup, setPopup] = useState(false)
   const [popupSeq, setPopupSeq] = useState(0)
+  const [popupIds, setPopupIds] = useState([]) // 이번에 띄울 오늘의 카드
   const [editing, setEditing] = useState(null) // null | 'new' | 'bulk' | item
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [saveError, setSaveError] = useState('')
@@ -76,7 +77,7 @@ export default function App() {
     ;(async () => {
       if (!fresh.length) {
         await alertDialog({ title: '이미 모두 들어 있어요', message: '링크의 문장이 이미 카드로 있어요.', icon: '✅' })
-        if (canPop(data)) setPopup(true)
+        openPopup(data)
         return
       }
       const preview = fresh.slice(0, 3).map((l) => `· ${l}`).join('\n') + (fresh.length > 3 ? `\n· … 외 ${fresh.length - 3}개` : '')
@@ -87,21 +88,30 @@ export default function App() {
         icon: '📥',
       })
       if (!ok) {
-        if (canPop(data)) setPopup(true)
+        openPopup(data)
         return
       }
-      setData((d) => ({ ...d, items: [...d.items.filter((i) => !isSample(i)), ...fresh.map((t) => makeItem(imp.type, t))] }))
-      setPopup(false)
-      setPopupSeq((n) => n + 1) // 새 카드로 처음부터 다시 띄운다
-      setPopup(true)
+      const next = { ...data, items: [...data.items.filter((i) => !isSample(i)), ...fresh.map((t) => makeItem(imp.type, t))] }
+      setData(next)
+      openPopup(next, false)
     })()
   }, [data, locked, importTick])
 
-  const canPop = (d) => d && d.settings.popup && countPopupCards(d.items, d.settings.popupTypes) > 0
+  // 오늘의 카드를 정해서(처음이면 고르고 저장) 팝업을 연다.
+  // auto: 앱을 열 때 저절로 띄우는 경우. 설정에서 꺼 두었거나 띄울 카드가 없으면 띄우지 않는다.
+  const openPopup = (d, auto = true) => {
+    if (!d || (auto && !d.settings.popup)) return
+    const daily = dailyCards(d)
+    if (auto && !daily.ids.length) return
+    if (!sameDaily(daily, d.daily)) setData((cur) => (cur ? { ...cur, daily } : cur))
+    setPopupIds(daily.ids)
+    setPopupSeq((n) => n + 1) // 처음 카드부터 다시
+    setPopup(true)
+  }
 
   // 처음 열었을 때 바로 튀어나오기
   useEffect(() => {
-    if (!locked && !pendingImport.current && canPop(data)) setPopup(true)
+    if (!locked && !pendingImport.current) openPopup(data)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -128,7 +138,7 @@ export default function App() {
       hiddenAt.current = 0
       if (!away) return
       if (lockRef.current) lockNow()
-      else if (canPop(dataRef.current)) setPopup(true)
+      else openPopup(dataRef.current)
     }
     document.addEventListener('visibilitychange', onVis)
     return () => document.removeEventListener('visibilitychange', onVis)
@@ -139,7 +149,7 @@ export default function App() {
     lockRef.current = lock
     setData(d)
     setLocked(false)
-    if (!pendingImport.current && canPop(d)) setPopup(true)
+    if (!pendingImport.current) openPopup(d)
   }
 
   const onReset = () => {
@@ -239,7 +249,7 @@ export default function App() {
   if (locked) return <LockScreen onUnlock={onUnlock} onReset={onReset} />
   if (!data) return null
 
-  const popCount = countPopupCards(data.items, data.settings.popupTypes)
+  const popCount = todayCount(data)
 
   return (
     <div className="app">
@@ -259,13 +269,13 @@ export default function App() {
 
       {saveError && <p className="banner banner-error">{saveError}</p>}
 
-      <button type="button" className="hero" onClick={() => setPopup(true)} disabled={!popCount}>
+      <button type="button" className="hero" onClick={() => openPopup(data, false)} disabled={!popCount}>
         <span className="hero-icon" aria-hidden>
           🎴
         </span>
         <span>
-          <strong>지금 하나 꺼내 보기</strong>
-          <span className="small block">{popCount ? `띄울 카드 ${popCount}장` : '띄울 카드가 없어요'}</span>
+          <strong>오늘의 카드 보기</strong>
+          <span className="small block">{popCount ? `오늘의 카드 ${popCount}장 · 하루에 한 번 새로 골라요` : '띄울 카드가 없어요'}</span>
         </span>
       </button>
 
@@ -279,7 +289,7 @@ export default function App() {
         <Popup
           key={popupSeq}
           items={data.items}
-          types={data.settings.popupTypes}
+          ids={popupIds}
           onShown={markShown}
           onToggleStar={toggleStar}
           onDone={markDone}

@@ -5,7 +5,7 @@ import { askPassword } from './Prompts.jsx'
 import * as google from '../google.js'
 import { MIN_PASSWORD, downloadBackup, openBackup, setBackupPassword, storedBackupKey, uploadBackup } from '../backup.js'
 import { WrongKeyError } from '../crypto.js'
-import { TYPES, TYPE_KEYS } from '../model.js'
+import { MAX_DAILY, TYPES, TYPE_KEYS } from '../model.js'
 
 const LAST_KEY = 'myeongsim-last-backup'
 
@@ -157,6 +157,31 @@ export default function Settings({ data, lockOn, onChangeSettings, onEnableLock,
               onChange={(e) => onChangeSettings({ popup: e.target.checked })}
             />
           </label>
+          <div className="switch-row">
+            <span>
+              하루에 보여 줄 카드
+              <span className="muted small block">매일 이만큼 골라서, 그날은 같은 카드를 보여 줘요.</span>
+            </span>
+            <div className="stepper" role="group" aria-label="하루 카드 수">
+              <button
+                type="button"
+                aria-label="한 장 줄이기"
+                disabled={settings.dailyCount <= 1}
+                onClick={() => onChangeSettings({ dailyCount: settings.dailyCount - 1 })}
+              >
+                −
+              </button>
+              <strong aria-live="polite">{settings.dailyCount}장</strong>
+              <button
+                type="button"
+                aria-label="한 장 늘리기"
+                disabled={settings.dailyCount >= MAX_DAILY}
+                onClick={() => onChangeSettings({ dailyCount: settings.dailyCount + 1 })}
+              >
+                +
+              </button>
+            </div>
+          </div>
           <p className="label">띄울 종류</p>
           <div className="chips">
             {TYPE_KEYS.map((k) => (
