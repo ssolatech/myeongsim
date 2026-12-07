@@ -240,6 +240,8 @@ export default function Settings({ data, lockOn, onChangeSettings, onEnableLock,
             이 폰의 내용 모두 지우기
           </button>
         </section>
+
+        <p className="version tiny muted">버전 {__APP_VERSION__}</p>
       </div>
     </Sheet>
   )

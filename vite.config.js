@@ -26,6 +26,8 @@ const cspPlugin = {
 
 export default defineConfig({
   plugins: [react(), cspPlugin],
+  // 설정 화면 맨 아래에 보이는 버전(빌드한 시각). 새 버전이 적용됐는지 확인하는 용도.
+  define: { __APP_VERSION__: JSON.stringify(new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 16).replace('T', ' ')) },
   base: './', // 어느 주소에 올려도 동작하게 상대 경로로 빌드
   // 구글 로그인 원본에 http://localhost:5173 이 등록돼 있어서 포트를 고정한다. (가계부와 같은 클라이언트 ID 사용)
   // 다른 앱 개발 서버가 5173을 쓰고 있으면 에러가 난다. 그때는 그쪽 서버를 끄고 실행한다.
